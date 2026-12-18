@@ -1,0 +1,96 @@
+services:
+  mysql_primario:
+    image: mysql:8.0
+    container_name: primario
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-do-db=informacion
+      - --auto-increment-increment=2
+      - --auto-increment-offset=1
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: informacion
+    ports:
+      - "3306:3306"
+    volumes:
+      - primario_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  mysql_secundaria:
+    image: mysql:8.0
+    container_name: secundaria
+    command:
+      - --server-id=2
+      - --log-bin=mysql-bin
+      - --relay-log=mysql-relay-bin
+      - --binlog-do-db=informacion
+      - --auto-increment-increment=2
+      - --auto-increment-offset=2
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: informacion
+    ports:
+      - "3307:3306"
+    volumes:
+      - secundario_data:/var/lib/mysql
+    depends_on:
+      mysql_primario:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  phpmyadmin:
+    image: phpmyadmin
+    container_name: gestorBD
+    ports:
+      - "8080:80"
+    environment:
+      PMA_HOSTS: "mysql_primario,mysql_secundaria"
+      PMA_ARBITRARY: 1
+    depends_on:
+      mysql_primario:
+        condition: service_healthy
+      mysql_secundaria:
+        condition: service_healthy
+
+  app1:
+    build:
+      context: .
+      dockerfile: primario/Dockerfile
+    container_name: servidorWeb
+    ports:
+      - "8081:5000"
+    environment:
+      DB_HOST: mysql_primario
+      APP_PORT: "5000"
+      APP_LABEL: "App1 - primario"
+    depends_on:
+      mysql_primario:
+        condition: service_healthy
+
+  app2:
+    build:
+      context: .
+      dockerfile: secundario/Dockerfile
+    container_name: servidorWeb2
+    ports:
+      - "8082:5001"
+    environment:
+      DB_HOST: mysql_secundaria
+      APP_PORT: "5001"
+      APP_LABEL: "App2 - secundaria"
+    depends_on:
+      mysql_secundaria:
+        condition: service_healthy
+
+volumes:
+  primario_data:
+  secundario_data:
